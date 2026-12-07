@@ -96,9 +96,8 @@ WiFang ofrece un menú principal con las siguientes opciones:
 3. Ejecuta el instalador:
    ```bash
    sudo bash install.sh
-4. Reinicia para aplicar los cambios:
-   ```bash
-   sudo bash install.sh
+4. Reinicia para aplicar los cambios.
+
 El instalador se encarga de:
 
 - Instalar todas las dependencias del sistema (aircrack-ng, wifite, reaver, bully, hcxtools, etc.).
