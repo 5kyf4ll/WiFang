@@ -6,9 +6,7 @@ REAL_USER="$1"
 PROJECT_DIR="$2"
 VENV_DIR="$PROJECT_DIR/venv"
 
-# ------------------------------------------------------------ #
-#  Crear venv (o recrearlo si no existe)                       #
-# ------------------------------------------------------------ #
+# --- venv ---
 if [[ ! -d "$VENV_DIR" ]]; then
     echo "[*] Creando entorno virtual en $VENV_DIR"
     sudo -u "$REAL_USER" python3 -m venv "$VENV_DIR"
@@ -16,46 +14,49 @@ else
     echo "[*] Reutilizando venv existente en $VENV_DIR"
 fi
 
-# ------------------------------------------------------------ #
-#  Actualizar pip                                              #
-# ------------------------------------------------------------ #
+# --- pip/wheel ---
 echo "[*] Actualizando pip y wheel..."
-sudo -u "$REAL_USER" "$VENV_DIR/bin/pip" install --upgrade --quiet pip wheel setuptools
+sudo -u "$REAL_USER" "$VENV_DIR/bin/pip" install --upgrade pip wheel setuptools
 
-# ------------------------------------------------------------ #
-#  Instalar requirements                                       #
-# ------------------------------------------------------------ #
+# --- requirements (sin --quiet, con reintentos) ---
 if [[ ! -f "$PROJECT_DIR/requirements.txt" ]]; then
     echo "[!] No existe requirements.txt en $PROJECT_DIR"
     exit 1
 fi
 
 echo "[*] Instalando dependencias Python desde requirements.txt..."
-sudo -u "$REAL_USER" "$VENV_DIR/bin/pip" install --quiet -r "$PROJECT_DIR/requirements.txt"
+sudo -u "$REAL_USER" "$VENV_DIR/bin/pip" install \
+    --retries 10 --timeout 120 \
+    -r "$PROJECT_DIR/requirements.txt"
 
-# ------------------------------------------------------------ #
-#  Verificar imports                                           #
-# ------------------------------------------------------------ #
+# --- gpiod: intentar pip, avisar si falla ---
+echo "[*] Asegurando gpiod..."
+if ! sudo -u "$REAL_USER" "$VENV_DIR/bin/pip" install 'gpiod>=2.2.2,<3'; then
+    echo "[!] Falló pip install gpiod. Instala el paquete del sistema:"
+    echo "    sudo apt install -y libgpiod-dev gpiod"
+fi
+
+# --- verificación ---
 echo "[*] Verificando imports..."
 sudo -u "$REAL_USER" "$VENV_DIR/bin/python3" - <<'PYEOF'
 import sys
-try:
-    import board, busio
-    import adafruit_ssd1306
-    import PIL
-    import RPi.GPIO
-    print("[+] Todos los imports OK")
-except Exception as e:
-    print(f"[-] Error importando: {e}")
+missing = []
+for mod in ("board", "busio", "adafruit_ssd1306", "PIL", "RPi.GPIO"):
+    try:
+        __import__(mod)
+    except Exception as e:
+        missing.append(f"{mod}: {e}")
+if missing:
+    print("[-] Imports fallidos:")
+    for m in missing:
+        print("   ", m)
     sys.exit(1)
+print("[+] Todos los imports OK")
 PYEOF
 
-# ------------------------------------------------------------ #
-#  Descomprimir wordlist si está en .gz                        #
-# ------------------------------------------------------------ #
+# --- wordlist ---
 WORDLIST_GZ="$PROJECT_DIR/modules/wordlist.txt.gz"
 WORDLIST_TXT="$PROJECT_DIR/modules/wordlist.txt"
-
 if [[ -f "$WORDLIST_GZ" && ! -f "$WORDLIST_TXT" ]]; then
     echo "[*] Descomprimiendo wordlist..."
     sudo -u "$REAL_USER" gunzip -k "$WORDLIST_GZ"
@@ -67,9 +68,5 @@ else
     echo "    Los ataques con diccionario fallarán hasta que la añadas."
 fi
 
-# ------------------------------------------------------------ #
-#  Permisos                                                    #
-# ------------------------------------------------------------ #
 chown -R "$REAL_USER:$REAL_USER" "$VENV_DIR"
-
 echo "[+] Entorno virtual listo."
