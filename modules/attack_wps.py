@@ -363,7 +363,7 @@ def start_wps_attack_loop():
                                         font=oled_menu.font_title, fill=255)
 
                     # Footer
-                    oled_menu.draw.text((2, 56), "SELECT: cancelar",
+                    oled_menu.draw.text((2, 52), "SELECT: cancelar",
                                         font=oled_menu.font_small, fill=255)
 
                     oled_menu.refresh()
@@ -397,7 +397,7 @@ def start_wps_attack_loop():
                     oled_menu.draw_wrapped_text(psk_final, 30, max_chars=20)
                     if pin_final:
                         oled_menu.draw.text(
-                            (2, 46), f"PIN: {pin_final}",
+                            (2, 42), f"PIN: {pin_final}",
                             font=oled_menu.font_small, fill=255
                         )
                 elif pin_final:
