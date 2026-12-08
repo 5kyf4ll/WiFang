@@ -21,13 +21,8 @@ CRACKED_PATH = os.path.join(PROJECT_ROOT, "cracked.json")
 def _load_cracked():
     """
     Wifite genera cracked.json como objetos concatenados, no como array.
-    Ejemplo:
-        { ... },
-        { ... },
-    Esta función lo tolera todo:
-      - Un único objeto.
-      - Un array bien formado.
-      - Objetos concatenados con comas (formato wifite).
+    Tolerante a: objeto único, array bien formado, y objetos
+    concatenados con comas (formato wifite).
     """
     if not os.path.exists(CRACKED_PATH):
         return []
@@ -35,8 +30,7 @@ def _load_cracked():
     try:
         with open(CRACKED_PATH, "r", encoding="utf-8") as f:
             raw = f.read().strip()
-    except Exception as e:
-        print(f"[!] Error leyendo cracked.json: {e}")
+    except Exception:
         return []
 
     if not raw:
@@ -61,25 +55,52 @@ def _load_cracked():
         data = json.loads("[" + cleaned + "]")
         if isinstance(data, list):
             return data
-    except json.JSONDecodeError as e:
-        print(f"[!] cracked.json malformado: {e}")
+    except json.JSONDecodeError:
+        pass
 
     return []
 
 
 def _format_date(ts):
-    """Convierte un timestamp Unix a 'YYYY-MM-DD'. Devuelve '' si falla."""
+    """Convierte un timestamp Unix a 'YYYY-MM-DD'. Devuelve '' si falla o es <=0."""
     try:
-        return time.strftime("%Y-%m-%d", time.localtime(int(ts)))
+        ts = int(ts)
+        if ts <= 0:
+            return ""
+        return time.strftime("%Y-%m-%d", time.localtime(ts))
     except Exception:
         return ""
+
+
+def _get_key(red):
+    """
+    Devuelve SOLO la contraseña (sin PIN).
+    Cubre los campos que puede usar wifite según el tipo:
+      - WPA/WPA2: 'key'
+      - WPS:      'psk'  (contraseña real del AP)
+    """
+    return (red.get("key")
+            or red.get("psk")
+            or red.get("password")
+            or red.get("passphrase")
+            or "")
+
+
+# ------------------------------------------------------------------ #
+#  HELPER DE BOTONES                                                 #
+# ------------------------------------------------------------------ #
+def _btn_pressed(pin, debounce=0.2):
+    if GPIO.input(pin) == GPIO.LOW:
+        time.sleep(debounce)
+        return True
+    return False
 
 
 # ------------------------------------------------------------------ #
 #  DETALLE (pantalla de una red)                                     #
 # ------------------------------------------------------------------ #
 def _draw_detail(red):
-    """Pantalla completa con la info de una red guardada."""
+    """Pantalla con: ESSID, BSSID, separador y KEY. Nada más."""
     oled_menu.clear_screen()
 
     # --- Header invertido con el ESSID ---
@@ -91,18 +112,12 @@ def _draw_detail(red):
     bssid = red.get("bssid", "")
     oled_menu.draw.text((2, 14), bssid, font=oled_menu.font_small, fill=255)
 
-    # --- Fecha ---
-    fecha = _format_date(red.get("date", 0))
-    if fecha:
-        oled_menu.draw.text((2, 24), fecha, font=oled_menu.font_small, fill=255)
-
     # --- Separador ---
-    oled_menu.draw.line((2, 36, oled_menu.W - 3, 36), fill=255)
+    oled_menu.draw.line((2, 24, oled_menu.W - 3, 24), fill=255)
 
-    # --- Password (grande y envuelto) ---
-    key = red.get("key", "") or "(sin clave)"
-    oled_menu.draw.text((2, 39), "KEY:", font=oled_menu.font_small, fill=255)
-    oled_menu.draw_wrapped_text(key, 50, max_chars=20)
+    # --- KEY (envuelta si es larga) ---
+    key = _get_key(red) or "(sin clave)"
+    oled_menu.draw_wrapped_text(key, 28, max_chars=20)
 
     oled_menu.refresh()
 
@@ -127,9 +142,9 @@ def start_saved_loop():
         essid = (r.get("essid") or "Oculta")[:20]
         items_menu.append(essid)
 
-    estado  = "LISTA"
-    index   = 0
-    target  = None
+    estado = "LISTA"
+    index  = 0
+    target = None
 
     while True:
         # ---------------------------------------------- #
@@ -138,15 +153,13 @@ def start_saved_loop():
         if estado == "LISTA":
             oled_menu.draw_menu("GUARDADOS", items_menu, index, icon="★")
 
-            if GPIO.input(config.BTN_UP) == GPIO.LOW:
+            if _btn_pressed(config.BTN_UP):
                 index = (index - 1) % len(items_menu)
-                time.sleep(0.2)
-            elif GPIO.input(config.BTN_DOWN) == GPIO.LOW:
-                index = (index + 1) % len(items_menu)
-                time.sleep(0.2)
-            elif GPIO.input(config.BTN_SELECT) == GPIO.LOW:
-                time.sleep(0.3)
 
+            elif _btn_pressed(config.BTN_DOWN):
+                index = (index + 1) % len(items_menu)
+
+            elif _btn_pressed(config.BTN_SELECT, debounce=0.3):
                 if index == 0:
                     return
 
@@ -161,24 +174,21 @@ def start_saved_loop():
             _draw_detail(target)
 
             # SELECT o UP: volver a la lista
-            if (GPIO.input(config.BTN_SELECT) == GPIO.LOW or
-                GPIO.input(config.BTN_UP) == GPIO.LOW):
-                time.sleep(0.3)
+            if (_btn_pressed(config.BTN_SELECT, debounce=0.3) or
+                _btn_pressed(config.BTN_UP,     debounce=0.3)):
                 estado = "LISTA"
 
-            # DOWN: siguiente red guardada (navegación rápida)
-            elif GPIO.input(config.BTN_DOWN) == GPIO.LOW:
-                index = index % len(redes) + 1    # 1..len(redes)
+            # DOWN: siguiente red guardada
+            elif _btn_pressed(config.BTN_DOWN, debounce=0.25):
+                index  = (index % len(redes)) + 1
                 target = redes[index - 1]
-                time.sleep(0.25)
 
         time.sleep(0.05)
 
 
 if __name__ == "__main__":
-    # Prueba sin OLED: solo imprime lo que encuentra
     datos = _load_cracked()
     print(f"[+] {len(datos)} redes guardadas:")
     for r in datos:
         print(f"  - {r.get('essid', '?')} ({r.get('bssid', '?')}) "
-              f"key={r.get('key', '?')} fecha={_format_date(r.get('date', 0))}")
+              f"key={_get_key(r) or '?'} fecha={_format_date(r.get('date', 0))}")
