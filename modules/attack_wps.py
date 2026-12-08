@@ -90,12 +90,12 @@ def scan_wps_networks(interfaz=None, tiempo_escaneo=12):
     # BSSID            Ch  dBm  WPS   Lck  Vendor     ESSID
     # C6:16:C8:6D:7A:54  4  -85  2.0   No   Unknown    quechuandes
     patron = re.compile(
-        r"^([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})\s+"  # BSSID
+        r"^([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})\s+"   # BSSID
         r"(\d+)\s+"                                     # canal
         r"(-?\d+)\s+"                                   # señal dBm
         r"([\d\.]+)\s+"                                 # versión WPS
         r"(Yes|No)\s+"                                  # Locked
-        r"(\S+)\s+"                                     # Vendor
+        r"(?:(\S+)\s+)?"                                # Vendor
         r"(.+)$"                                        # ESSID
     )
 
@@ -111,7 +111,7 @@ def scan_wps_networks(interfaz=None, tiempo_escaneo=12):
                 "ch": ch,
                 "signal": int(dbm),
                 "locked": locked.lower() == "yes",
-                "vendor": vendor,
+                "vendor": vendor if vendor else "Unknown",
             })
 
     redes.sort(key=lambda r: r["signal"], reverse=True)
